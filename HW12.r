@@ -2,7 +2,7 @@
 ### ZOO800: HW12 ###
 ####################
 
-# Author:
+# Author: Rebekkah LaBlue
 # Focus: GLMs
 # Due: November 24, 2025
 
@@ -51,9 +51,9 @@ library(readxl)
         # a. Relevant functions: qbeta()
 
 
-# WORK # 
 
-# A # 
+### A ###
+
 # Load, examine data
 bass_df <- read_xlsx("BSB_tagging_data.xlsx", col_names = TRUE)
 sum(is.na(bass_df$Date_at_recapture)) # 4
@@ -81,8 +81,7 @@ bass_augdec_df <- bass_augdec_df %>%
   )
 sum(bass_augdec_df$changed == 1) # 9
 
-
-# Assign 
+# Prepare variables
 k <- (sum(bass_augdec_df$changed == 1)) # count of females that chnages sexes
 n <- nrow(bass_augdec_df) # total number of F bass caught after July each year
 
@@ -91,13 +90,16 @@ b <- n - k + 1 # 21
 
 x <- seq(0, 1, length = 100) # spread points across large range to make curve smoother
 
+# Plot
 plot(x, dbeta(x, a, b),
      type = "l", lwd = "2",
-     xlab = "Proportion Chnaged Sex",
+     xlab = "Proportion Changed Sex",
      ylab = "Probability Density")
 
 
-# B # 
+### B ###
+
+# Confidence interval
 bass_CI <- qbeta(c(0.025, 0.095), a, b)
 bass_CI
 
@@ -109,22 +111,97 @@ bass_CI
 # A. Does the length of a female influence its probability of sex change given that it was recaptured
 # after the end of the spawning season? Give a p value to support your answer.
         # a. Relevant functions: glm()
-      
+    
+### A ###
+
+# Construct model
 bass_mod <- glm(changed ~ Length_at_capture, 
                 data = bass_augdec_df,
                 family = "binomial")
 
 summary(bass_mod)
-### Based on the data, the model did not find length of a female bass at recapture
+autoplot(bass_mod, which = 1:6) # not helpful for linearity, but useful for poutliers
+
+### Based on the data, the model did not find the length of a female bass at recapture
 # to be a significant predictor of the probability that female will change sexes (p = 0.1). 
 
 
 # B. By how much is the log odds of sex change predicted to change for every millimeter increase in length?
 
+### B ###
 # Log odds of female bass sex change increase by 0.04 with every [1] milliliter increase in bass length.
 
         
 # C. Plot the relationship between the probability of sex change for these individuals and length.
 # Overlay the model estimated relationship on the data. Label axes appropriately and provide a figure caption
         # a. Relevant functions: predict.glm(), ggplot2()
-        
+
+# Create new range of evenly-spaced lengths to predict across and smooth probability curve
+lengths_new <- seq(
+  from = min(bass_augdec_df$Length_at_capture), # min - max [340 - 273 = 67]
+  to = max(bass_augdec_df$Length_at_capture),
+  length.out = 200
+)
+
+bass_new <- data.frame(Length_at_capture = lengths_new) # new data for predictions
+
+# Prediction stats
+bass_pred <- predict.glm(bass_mod, newdata = bass_new, type = "link", se.fit = TRUE) # run predictions, logit scale for meaningful fit, sefit (don't work for type = "response" ie. prob)
+
+fit <- bass_pred$fit # fit on log odds scale
+se <- bass_pred$se.fit # error
+bass_new$prob <- plogis(bass_pred$fit) # convert to fit on prob scale for plot/interp ease
+
+bass_new$prob_lwr <- plogis(fit - 1.96 * se) # 95% confidence interval
+bass_new$prob_upr <- plogis(fit + 1.96 * se)
+
+# Visualize
+set.seed(333) # reproducible jitter
+ggplot(bass_augdec_df, aes(x = Length_at_capture, y = changed)) +
+  
+  # Jitter points vertically because of nature of binary response
+  geom_jitter( 
+    width = 0,
+    height = 0.05,
+    alpha = 0.4
+  ) +
+  
+  # Prediction line
+  geom_line(
+    data = bass_new,
+    aes(x = Length_at_capture, y = prob),
+    linewidth = 2,
+    color = "orange"
+  ) +
+  
+  # Confidence interval
+  geom_ribbon(
+    data = bass_new,
+    aes(
+      x = Length_at_capture,
+      ymin = prob_lwr, 
+      ymax = prob_upr),
+    color = "gray",
+    alpha = 0.05,
+    inherit.aes = FALSE # do not adopt mappings from global aes
+  ) +
+  
+  # Text elements
+  labs(
+    x = "Length at Capture (mm)",
+    y = "Probability of Sex Change",
+    caption = "Figure 1. Predicted probability of sex change in females of the protogynous hemaphroditic Black sea bass (Centropristis striata)
+              in relation to body length (mm); previously tagged and measured, bass in this analysis were recaptured 
+              between August and December (the end of the spawning season) of 2011 and 2012. The fitted logistic regression line (orange) 
+              illustrates a slight increase in the probability of sex change with an increase in body length, however, 
+              the effect was not statistically significant (p > 0.1) and a wide (95%) confidence interval (shaded) suggests 
+              notable uncertainty around predicted probabilities."
+  ) +
+  
+  # Visual elements
+  theme_bw(base_size = 14) +
+  theme(
+    axis.title.x = element_text(margin = margin(t = 20)),
+    axis.title.y = element_text(margin = margin(r = 20)),
+    plot.caption = element_text(hjust = 0.5, margin = margin(t = 20))
+  )
